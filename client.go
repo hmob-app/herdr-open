@@ -18,8 +18,9 @@ const dialTimeout = 5 * time.Second
 // errNoServer explains the one setup mistake everyone makes first.
 func errNoServer(socket string, err error) error {
 	return fmt.Errorf(`cannot reach the herdr-open server through %s (%v).
-The socket appears only while an SSH connection from your computer forwards it. Keep one
-connection per host for that alone (see the README), for example:
+The socket appears only while an SSH connection from your computer forwards it (ssh -R,
+RemoteForward). Keep one connection per host for that alone, not a RemoteForward in
+~/.ssh/config (see the README), for example:
   autossh -M 0 -N -o ExitOnForwardFailure=yes -R %s:<socket path on your computer> <this-host>
 and "herdr-open serve" (or the launchd service) must be running there.
 Run "herdr-open doctor" for details.`, socket, err, socket)
