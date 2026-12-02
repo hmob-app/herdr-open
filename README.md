@@ -97,8 +97,12 @@ receiving side:
   overwritten (`name (1).ext`).
 - marks every file with `com.apple.quarantine`, as a browser download, so Gatekeeper
   asks before anything in it runs.
-- never opens a file that runs code when opened (`.command`, `.sh`, `.pkg`, `.dmg`,
-  `.webloc`, `.mobileconfig`, ...); it reveals it in Finder instead.
+- opens directly only documents, images and media (`.pdf`, `.md`, `.txt`, `.png`,
+  `.mov`, `.docx`, ...). Everything else, scripts, installers, archives, HTML, source code
+  and unknown types, is revealed in Finder instead: an allowlist fails safe where a list of
+  dangerous types never ends.
+- strips control and invisible characters (such as U+202E, which can make `exe` read as
+  `pdf`) from names.
 - refuses files over `--max-mb` (512 MiB by default), and stalled transfers after 60 s.
 - listens on a socket in a `0700` directory, mode `0600`. sshd creates the remote end with
   mode `0600` too (its default `StreamLocalBindMask 0177`).

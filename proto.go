@@ -91,7 +91,7 @@ func sanitizeName(name string) string {
 	var b strings.Builder
 	for _, r := range name {
 		switch {
-		case r == utf8.RuneError, r == '/', r == 0, unicode.IsControl(r):
+		case r == utf8.RuneError, r == '/', r == 0, unicode.IsControl(r), invisible(r):
 			b.WriteRune('_')
 		default:
 			b.WriteRune(r)
@@ -105,6 +105,13 @@ func sanitizeName(name string) string {
 		name = "file"
 	}
 	return truncateUTF8(name, maxNameBytes)
+}
+
+// invisible reports format and separator characters that change how a name displays
+// without being seen, such as U+202E (right-to-left override, which can make
+// "invoice\u202Efdp.exe" read as "invoiceexe.pdf") and U+200B (zero-width space).
+func invisible(r rune) bool {
+	return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Co, unicode.Cs)
 }
 
 // sanitizeHost keeps [A-Za-z0-9._-], at most maxHostBytes, with no leading dot.
@@ -143,23 +150,24 @@ func truncateUTF8(s string, n int) string {
 	return stem[:limit] + ext
 }
 
-// riskyExtensions are opened by macOS by running code (scripts, installers, shortcuts
-// to arbitrary URLs). A file with one of them is revealed in Finder, never opened.
-var riskyExtensions = map[string]bool{
-	".command": true, ".tool": true, ".terminal": true, ".sh": true, ".bash": true,
-	".zsh": true, ".csh": true, ".ksh": true, ".fish": true,
-	".pkg": true, ".mpkg": true, ".dmg": true, ".app": true, ".scpt": true,
-	".scptd": true, ".applescript": true, ".workflow": true, ".action": true,
-	".jar": true, ".webloc": true, ".inetloc": true, ".fileloc": true, ".url": true,
-	".prefpane": true, ".kext": true, ".plugin": true, ".osax": true, ".shortcut": true,
-	".mobileconfig": true, ".configprofile": true,
-	".bundle": true, ".service": true, ".definition": true, ".xpc": true,
-	".exe": true, ".msi": true, ".bat": true, ".cmd": true, ".ps1": true,
-	".desktop": true, ".appimage": true, ".run": true,
+// safeToOpen lists the file types opened directly: documents, images and media whose
+// default macOS apps display them without running code from the file. Anything else
+// (scripts, installers, archives, HTML, SVG, source code, unknown types) is revealed in
+// the file manager instead: a list of dangerous types is never complete, this one fails
+// safe. Python files, for example, may open in Python Launcher, which runs them.
+var safeToOpen = map[string]bool{
+	".pdf": true, ".txt": true, ".md": true, ".markdown": true, ".log": true,
+	".csv": true, ".tsv": true, ".json": true, ".yaml": true, ".yml": true, ".toml": true,
+	".diff": true, ".patch": true, ".rtf": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".heic": true,
+	".tif": true, ".tiff": true, ".bmp": true,
+	".mp4": true, ".mov": true, ".m4v": true, ".mp3": true, ".m4a": true, ".wav": true,
+	".aac": true, ".flac": true,
+	".docx": true, ".xlsx": true, ".pptx": true, ".pages": true, ".numbers": true, ".key": true,
 }
 
-func isRisky(name string) bool {
-	return riskyExtensions[strings.ToLower(filepath.Ext(name))]
+func opensSafely(name string) bool {
+	return safeToOpen[strings.ToLower(filepath.Ext(name))]
 }
 
 // uniquePath links tmp into dir under name, adding " (n)" before the extension until the

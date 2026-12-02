@@ -135,10 +135,11 @@ printf '#!/bin/sh\necho pwned > /tmp/pwned\n' > /tmp/evil.command
 herdr-open send /tmp/evil.command      # expect: "revealed", note "not opened..."
 head -c 600000000 /dev/zero > /tmp/big.bin && herdr-open send /tmp/big.bin   # expect: refused, limit
 herdr-open send /tmp/ho-test.txt       # twice: second is "ho-test (1).txt"
-rm /tmp/evil.command /tmp/big.bin
+printf 'print(1)\n' > /tmp/t.py && herdr-open send /tmp/t.py   # expect: "revealed", not run
+rm /tmp/evil.command /tmp/big.bin /tmp/t.py
 ```
 
-On the Mac: Finder shows `evil.command` selected and nothing ran (`/tmp/pwned` absent);
+On the Mac: Finder shows `evil.command` and `t.py` selected and nothing ran (`/tmp/pwned` absent);
 `xattr -p com.apple.quarantine ~/Downloads/herdr-open/<host>/ho-test.txt` prints a value;
 files are mode 600, directories 700.
 

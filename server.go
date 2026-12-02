@@ -127,8 +127,8 @@ func (s *server) handle(conn net.Conn) {
 	if s.noOpen {
 		action = actionSave
 	}
-	if action == actionOpen && isRisky(name) {
-		action, note = actionReveal, "not opened: this kind of file runs code when opened; shown in the file manager instead"
+	if action == actionOpen && !opensSafely(name) {
+		action, note = actionReveal, "not opened: only documents, images and media open directly; shown in the file manager instead"
 	}
 	done := "saved"
 	if action != actionSave {

@@ -13,20 +13,23 @@ import (
 
 func TestSanitizeName(t *testing.T) {
 	cases := map[string]string{
-		"report.pdf":         "report.pdf",
-		"../../etc/passwd":   "passwd",
-		`..\..\win.ini`:      "win.ini",
-		"/abs/path/x.txt":    "x.txt",
-		".bashrc":            "_bashrc",
-		"..":                 "file",
-		".":                  "file",
-		"":                   "file",
-		"a\x00b\nc.txt":      "a_b_c.txt",
-		"  spaced name.md  ": "spaced name.md",
-		"中文文件.md":            "中文文件.md",
-		"bad\xffutf8.txt":    "bad_utf8.txt",
-		"dir/":               "dir",
-		"...hidden":          "___hidden",
+		"report.pdf":           "report.pdf",
+		"../../etc/passwd":     "passwd",
+		`..\..\win.ini`:        "win.ini",
+		"/abs/path/x.txt":      "x.txt",
+		".bashrc":              "_bashrc",
+		"..":                   "file",
+		".":                    "file",
+		"":                     "file",
+		"a\x00b\nc.txt":        "a_b_c.txt",
+		"  spaced name.md  ":   "spaced name.md",
+		"中文文件.md":              "中文文件.md",
+		"bad\xffutf8.txt":      "bad_utf8.txt",
+		"dir/":                 "dir",
+		"...hidden":            "___hidden",
+		"invoice\u202efdp.exe": "invoice_fdp.exe",
+		"zero\u200bwidth.txt":  "zero_width.txt",
+		"bidi\u2066x\u2069.md": "bidi_x_.md",
 	}
 	for in, want := range cases {
 		if got := sanitizeName(in); got != want {
@@ -59,15 +62,16 @@ func TestSanitizeHost(t *testing.T) {
 	}
 }
 
-func TestIsRisky(t *testing.T) {
-	for _, n := range []string{"x.command", "Setup.PKG", "a.webloc", "run.sh", "i.mobileconfig"} {
-		if !isRisky(n) {
-			t.Errorf("%s should be risky", n)
+func TestOpensSafely(t *testing.T) {
+	for _, n := range []string{"a.pdf", "B.PNG", "c.md", "d.txt", "e.docx", "f.mov"} {
+		if !opensSafely(n) {
+			t.Errorf("%s should open", n)
 		}
 	}
-	for _, n := range []string{"a.pdf", "b.png", "c.md", "d.txt", "noext", "e.docx"} {
-		if isRisky(n) {
-			t.Errorf("%s should not be risky", n)
+	for _, n := range []string{"x.command", "Setup.pkg", "a.webloc", "run.sh", "i.mobileconfig",
+		"s.py", "page.html", "img.svg", "a.zip", "noext", "x.app", "m.docm"} {
+		if opensSafely(n) {
+			t.Errorf("%s should only be revealed", n)
 		}
 	}
 }
