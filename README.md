@@ -37,13 +37,25 @@ herdr-open service install        # launchd agent, starts at login; log: ~/Libra
 
 Or build it: `go install github.com/hmob-app/herdr-open@latest`.
 
-Then forward the socket in `~/.ssh/config` for each remote host. The remote path must be
+Then forward the socket to each remote host over **its own SSH connection**, kept up by
+[autossh](https://www.harding.motd.ca/autossh/) (`brew install autossh`). Both paths must be
 absolute; the local one is where `herdr-open serve` listens:
 
-```sshconfig
-Host build-box
-  RemoteForward /home/me/.herdr-open/herdr-open.sock /Users/me/.herdr-open/herdr-open.sock
+```sh
+autossh -M 0 -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+  -o ControlMaster=no -o ControlPath=none \
+  -R /home/me/.herdr-open/herdr-open.sock:/Users/me/.herdr-open/herdr-open.sock build-box
 ```
+
+Run it as a launchd agent so it starts at login and comes back after sleep or a network
+drop; [docs/forward.plist](docs/forward.plist) is a template. It works through a
+`ProxyCommand` (for example AWS Systems Manager) as well.
+
+Do **not** put the `RemoteForward` in the `Host` block of `~/.ssh/config`. herdr's own
+connection would pick it up (herdr runs ssh with a config that includes yours), but so
+does every other ssh, scp or git command to that host. With `StreamLocalBindUnlink yes`
+(below) each of them takes the socket over, and when it exits the socket is gone until
+herdr reconnects. A plain `ssh -N` without autossh does not come back after a network drop.
 
 ### The remote host
 
@@ -80,15 +92,30 @@ On the remote host:
 | herdr action **herdr-open: check the connection** | `herdr-open doctor` in a popup |
 | yazi, key `M` | send the hovered/selected files; add [`yazi/keymap.toml`](yazi/keymap.toml) to `~/.config/yazi/keymap.toml` |
 
-Bind an action to a key in herdr's `config.toml`:
+Bind the actions to keys in the **remote host's** herdr `config.toml`. herdr takes custom
+commands from the server that runs the panes, so bindings in your computer's config only
+fire in its Local session, where herdr answers "plugin action not found". `prefix+o` is
+herdr's default `open_notification_target`, hence `prefix+alt+<key>`:
 
 ```toml
 [[keys.command]]
-key = "prefix+o"
+key = "prefix+alt+o"
 type = "plugin_action"
 command = "hmob-app.herdr-open.send"
 description = "open a remote file on my computer"
+
+[[keys.command]]
+key = "prefix+alt+d"
+type = "plugin_action"
+command = "hmob-app.herdr-open.doctor"
+description = "herdr-open: check the connection"
 ```
+
+Then `herdr server reload-config` on the host. On macOS the terminal must send Option as
+Alt (Ghostty: `macos-option-as-alt = true`).
+
+A walkthrough with yazi and herdr-file-viewer:
+[Open a cloud host's files on your Mac from herdr](https://hmob-app.github.io/blog/open-remote-files-on-your-mac/).
 
 ## Safety
 

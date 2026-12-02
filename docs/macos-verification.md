@@ -1,9 +1,16 @@
-# Verifying herdr-open on macOS (handoff)
+# Verifying herdr-open on macOS
 
 This is a checklist for whoever (person or coding agent) sets up and verifies herdr-open on
-the Mac that runs the herdr client. The remote side was set up and tested on Linux; the
-Mac side and the real SSH `RemoteForward` path have **not** been tested yet. That is
-what this checklist is for.
+the Mac that runs the herdr client.
+
+**Status: verified on 2026-12-02** with herdr 0.9.5 and herdr-open 0.1.0, on an Apple
+silicon Mac with two Linux hosts (x86_64 and arm64, one reached through an AWS Systems
+Manager `ProxyCommand`). The results are in the [report](#report) at the end. Two findings
+changed the recommended setup, and the steps below already follow it:
+
+- Forward the socket over a dedicated autossh connection per host, not a `RemoteForward`
+  in `~/.ssh/config` (step 2, step 3).
+- Bind plugin actions in the remote host's herdr config, not the Mac's (step 4).
 
 ## What already exists on each remote host
 
@@ -48,74 +55,81 @@ shows `listening on /Users/<you>/.herdr-open/herdr-open.sock`.
 
 ## 2. Forward the socket over SSH
 
-For each remote host alias, add to its `Host` block (the remote path is absolute and
-uses the remote user's home, normally `/home/ubuntu`):
-
-```sshconfig
-  RemoteForward /home/ubuntu/.herdr-open/herdr-open.sock /Users/<you>/.herdr-open/herdr-open.sock
-```
-
-Check with a plain SSH session first, outside herdr:
+Use one forward-only connection per remote host, kept up by autossh (`brew install
+autossh`). The remote path is absolute and uses the remote user's home, normally
+`/home/ubuntu`:
 
 ```sh
-ssh <host> '~/.local/bin/herdr-open doctor'
+autossh -M 0 -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+  -o ControlMaster=no -o ControlPath=none \
+  -R /home/ubuntu/.herdr-open/herdr-open.sock:/Users/<you>/.herdr-open/herdr-open.sock <host>
+```
+
+For a permanent setup, install it as a launchd agent from [forward.plist](forward.plist).
+Check from another terminal, with forwarding disabled on that check connection so it does
+not take the socket over:
+
+```sh
+ssh -o ClearAllForwardings=yes <host> '~/.local/bin/herdr-open doctor'
 # expect: ok: server <mac hostname> (herdr-open <version>) answers
-ssh <host> 'echo "hello from $(hostname)" > /tmp/ho-test.txt && ~/.local/bin/herdr-open send /tmp/ho-test.txt'
+ssh -o ClearAllForwardings=yes <host> 'echo "hello from $(hostname)" > /tmp/ho-test.txt && ~/.local/bin/herdr-open send /tmp/ho-test.txt'
 # expect: TextEdit (or your .txt app) opens ~/Downloads/herdr-open/<remote hostname>/ho-test.txt
 ```
 
-If `ssh` prints `Warning: remote port forwarding failed for listen path ...`: another
-connection already holds the socket (close other sessions to that host), or
-`~/.herdr-open` does not exist on the remote host.
+If `ssh` prints `Warning: remote port forwarding failed for listen path ...`,
+`~/.herdr-open` does not exist on the remote host, or `StreamLocalBindUnlink` is not
+`yes`. A `ProxyCommand` (for example SSM) works: the forward rides on the SSH session, not
+on the transport.
 
-If the host is reached through a `ProxyCommand` (for example SSM), `RemoteForward` still
-works; it rides on the SSH session, not on the transport.
+## 3. Why not a `RemoteForward` in `~/.ssh/config`
 
-## 3. The key question: does herdr's own SSH connection forward it?
+herdr runs ssh with `-F <temporary config>`, its own control socket, `ControlMaster=auto`
+and `ControlPersist=600`, and the temporary config starts with `Include ~/.ssh/config`.
+So a `RemoteForward` in the host's `Host` block does ride herdr's own connection, and herdr
+re-applies it when it reconnects (verified by closing herdr's control master: herdr
+reconnected within seconds and `doctor` answered).
 
-herdr manages its SSH connections to saved machines (`herdr machine ...`, shared
-`ControlMaster`, `ControlPersist 600`). Whether that connection applies `RemoteForward`
-from `~/.ssh/config` has not been verified.
+It is still the wrong place. Every other ssh to that host (an interactive session, `scp`,
+`git`, a tunnel) reads the same `Host` block. With `StreamLocalBindUnlink yes`, sshd lets
+the newest connection replace the socket; when that connection exits, its listener is gone
+and `doctor` reports `connection refused` until herdr reconnects. Without
+`StreamLocalBindUnlink`, the newer connection fails to forward instead, and a dropped
+connection leaves a stale socket. A dedicated connection avoids both.
 
-1. Close every other SSH session to the host (including ControlMaster sockets you made
-   yourself), so only herdr's connection exists.
-2. In herdr, select the remote machine and open a pane there.
-3. In that remote pane: `herdr-open doctor`.
-
-Also try the plugin route: command palette (or a keybinding, below) →
-**herdr-open: check the connection**, then **herdr-open: open a file on my computer**.
-
-Record: does `doctor` answer through herdr's connection alone? Does it survive herdr's
-reconnect (sleep the Mac or toggle Wi-Fi, wait for herdr to reconnect, run `doctor`)?
-
-If herdr's connection does **not** forward, record which, then try the fallback: a
-dedicated forward-only connection kept alive by launchd, independent of herdr:
-
-```sh
-ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 <host>
-# in another terminal, on the remote host through herdr: herdr-open doctor
-```
-
-If that works, it is the recommended setup; report it, and the maintainers will add a
-`herdr-open tunnel` launchd helper.
-
-Also look at how herdr runs ssh (`ps -ef | grep '[s]sh '` while a machine is connected,
-and any `-F` config file it passes) and record whether it reads `~/.ssh/config`.
+A plain `ssh -N` as the dedicated connection is not enough either: after a network drop
+it exited (`Connection corrupted`) and did not come back. autossh restarted its ssh within
+15 seconds when the ssh process was killed.
 
 ## 4. Use it from herdr
 
-Optional keybinding in the Mac's herdr `config.toml` (then `herdr server reload-config`):
+Keybindings go in the **remote host's** herdr `config.toml` (then `herdr server
+reload-config` on the host). herdr takes custom commands from the server that runs the
+panes: bindings in the Mac's config fire only in the Local session, where herdr answers
+"plugin action not found". `prefix+o` is herdr's default `open_notification_target`:
 
 ```toml
 [[keys.command]]
-key = "prefix+o"
+key = "prefix+alt+o"
 type = "plugin_action"
 command = "hmob-app.herdr-open.send"
 description = "open a remote file on my computer"
+
+[[keys.command]]
+key = "prefix+alt+d"
+type = "plugin_action"
+command = "hmob-app.herdr-open.doctor"
+description = "herdr-open: check the connection"
+
+# herdr-yazi registers its plugin id as ray.file-explorer.
+[[keys.command]]
+key = "prefix+alt+e"
+type = "plugin_action"
+command = "ray.file-explorer.open"
+description = "yazi file explorer (M sends to this computer)"
 ```
 
-Record whether a keybinding defined on the Mac invokes the action on the selected remote
-machine (herdr says plugins advertised by the selected server run there).
+On macOS the terminal must send Option as Alt (Ghostty: `macos-option-as-alt = true`).
+herdr 0.9.5 has no command palette; plugin actions are reached through keybindings.
 
 Then, on a remote workspace:
 
@@ -167,17 +181,20 @@ does Enter on a PDF download and open it in Preview?
 
 ## Report
 
+Verified 2026-12-02: herdr 0.9.5, herdr-open 0.1.0, macOS on Apple silicon, Ghostty;
+two Linux hosts (x86_64 through an SSM `ProxyCommand`, arm64 direct).
+
 | Check | Result | Notes |
 |---|---|---|
-| 1. Mac install + `service status` ping | | |
-| 2. plain `ssh` + `doctor` + `send` opens the file | | |
-| 3a. herdr's own connection forwards the socket | | |
-| 3b. still works after herdr reconnects | | |
-| 3c. fallback `ssh -N` connection works (only if 3a fails) | | |
-| 3d. how herdr runs ssh / reads `~/.ssh/config` | | |
-| 4a. Mac keybinding runs the action on the remote machine | | |
-| 4b. popup send | | |
-| 4c. yazi `M` (single and multiple files) | | |
-| 4d. herdr-file-viewer renders markdown/diffs | | |
-| 5. `.command` revealed not run; size limit; no overwrite; quarantine; modes | | |
-| 6. yazi SFTP from the Mac | | |
+| 1. Mac install + `service status` ping | pass | checksum OK; dir 700, socket 600 |
+| 2. dedicated forward + `doctor` + `send` opens the file | pass | both hosts, including through SSM; TextEdit opened the file |
+| 3a. herdr's own connection forwards the socket | yes, but not recommended | herdr's config includes `~/.ssh/config`; any other ssh to the host then takes the socket over and leaves it dead on exit (step 3) |
+| 3b. still works after herdr reconnects | pass | herdr re-applied the forward after its control master was closed; the dedicated autossh connection came back within 15 s after its ssh was killed |
+| 3c. dedicated forward-only connection | pass, recommended | plain `ssh -N` did not survive a network drop; use autossh under launchd |
+| 3d. how herdr runs ssh / reads `~/.ssh/config` | `-F` temp config with `Include ~/.ssh/config`, own `-S` ControlPath, `ControlPersist=600` | |
+| 4a. Mac keybinding runs the action on the remote machine | no | custom commands come from the server running the panes; put them in the host's config (step 4) |
+| 4b. popup send | pass | Tab completion works |
+| 4c. yazi `M` (single and multiple files) | pass | PDF, image and `.mp4` opened (Preview, QuickTime) |
+| 4d. herdr-file-viewer renders markdown/diffs | pass | view only |
+| 5. `.command` revealed not run; size limit; no overwrite; quarantine; modes | pass | `.command` and `.py` revealed, nothing ran; 600 MB refused; `ho-test (1).txt`; U+202E name became `a_txt.exe`; quarantine set; files 600, dirs 700 |
+| 6. yazi SFTP from the Mac | not tested | |
