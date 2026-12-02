@@ -49,8 +49,12 @@ Host build-box
 
 ```sh
 mkdir -m 700 -p ~/.herdr-open                 # sshd creates the socket, not its directory
-herdr plugin install hmob-app/herdr-open      # actions + bin/herdr-open
-ln -sf "$(herdr plugin list --json | jq -r '.result.plugins[] | select(.plugin_id=="hmob-app.herdr-open") | .plugin_root')/bin/herdr-open" ~/.local/bin/herdr-open
+herdr plugin install hmob-app/herdr-open      # herdr actions (popup send, doctor)
+# herdr-open itself on PATH, for the shell and yazi (linux-amd64 or linux-arm64):
+cd "$(mktemp -d)" && a=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')
+curl -fsSLO "https://github.com/hmob-app/herdr-open/releases/latest/download/herdr-open-linux-$a"
+curl -fsSLO https://github.com/hmob-app/herdr-open/releases/latest/download/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS && install -m 755 "herdr-open-linux-$a" ~/.local/bin/herdr-open
 ```
 
 When SSH disconnects, sshd leaves the socket file behind and the next connection cannot
