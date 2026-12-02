@@ -1,0 +1,6 @@
+# Yazi on the remote host: press M to open the hovered or selected files on your computer.
+# Merge into ~/.config/yazi/keymap.toml (create it if absent). Needs herdr-open on PATH.
+[[mgr.prepend_keymap]]
+on   = "M"
+run  = "shell --block -- herdr-open send --pause %s"
+desc = "Open on my computer (herdr-open)"

@@ -1,0 +1,10 @@
+/bin/
+/dist/
+/herdr-open
+# local agent and machine files
+.claude/
+CLAUDE.local.md
+*.local.*
+.local.json
+.env
+.env.*

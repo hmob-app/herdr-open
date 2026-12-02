@@ -1,0 +1,45 @@
+# herdr-open as a herdr plugin. Install it on the REMOTE host (plugins run on the server
+# whose workspace is selected): its actions send a file from that host to the computer
+# your herdr client runs on, through the socket your SSH connection forwards.
+# The computer side is `herdr-open serve`; see README.md.
+id = "hmob-app.herdr-open"
+name = "herdr-open"
+version = "0.1.0"
+min_herdr_version = "0.7.5"
+platforms = ["linux", "macos"]
+description = "Open a remote host's file on the computer you are sitting at, over your SSH connection."
+
+# Put a herdr-open binary at bin/herdr-open: the release asset for this version (SHA-256
+# checked), else `go build`.
+[[build]]
+command = ["/bin/sh", "scripts/fetch-or-build.sh"]
+
+# A popup that asks for a path (relative to the focused pane's directory) and sends it.
+[[panes]]
+id = "send"
+title = "Open on my computer"
+placement = "popup"
+width = "70%"
+height = 12
+command = ["bash", "-c", "exec bash \"$HERDR_PLUGIN_ROOT/scripts/send-prompt.sh\""]
+
+# Checks the forwarded socket and pings the computer side.
+[[panes]]
+id = "doctor"
+title = "herdr-open doctor"
+placement = "popup"
+width = "80%"
+height = 16
+command = ["sh", "-c", "exec \"$HERDR_PLUGIN_ROOT/bin/herdr-open\" doctor --pause"]
+
+[[actions]]
+id = "send"
+title = "herdr-open: open a file on my computer"
+contexts = ["pane", "workspace"]
+command = ["sh", "scripts/open-pane.sh", "send"]
+
+[[actions]]
+id = "doctor"
+title = "herdr-open: check the connection"
+contexts = ["pane", "workspace"]
+command = ["sh", "scripts/open-pane.sh", "doctor"]
