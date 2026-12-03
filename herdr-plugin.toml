@@ -4,7 +4,7 @@
 # The computer side is `herdr-open serve`; see README.md.
 id = "hmob-app.herdr-open"
 name = "herdr-open"
-version = "0.1.0"
+version = "0.1.1"
 min_herdr_version = "0.7.5"
 platforms = ["linux", "macos"]
 description = "Open a remote host's file on the computer you are sitting at, over your SSH connection."
