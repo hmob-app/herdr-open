@@ -115,7 +115,7 @@ Then `herdr server reload-config` on the host. On macOS the terminal must send O
 Alt (Ghostty: `macos-option-as-alt = true`).
 
 A walkthrough with yazi and herdr-file-viewer:
-[Open a cloud host's files on your Mac from herdr](https://hmob-app.github.io/blog/open-remote-files-on-your-mac/).
+[Open a cloud host's files on your Mac from herdr](https://hmob.app/blog/open-remote-files-on-your-mac/).
 
 ## Safety
 
