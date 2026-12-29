@@ -92,6 +92,10 @@ On the remote host:
 | herdr action **herdr-open: check the connection** | `herdr-open doctor` in a popup |
 | yazi, key `M` | send the hovered/selected files; add [`yazi/keymap.toml`](yazi/keymap.toml) to `~/.config/yazi/keymap.toml` |
 
+On an interactive terminal, each send shows its transfer progress on stderr: a bar while
+bytes go out, then a waiting line until the computer replies. Redirected output stays
+quiet, so scripts see the same stdout and stderr as before.
+
 Bind the actions to keys in the **remote host's** herdr `config.toml`. herdr takes custom
 commands from the server that runs the panes, so bindings in your computer's config only
 fire in its Local session, where herdr answers "plugin action not found". `prefix+o` is

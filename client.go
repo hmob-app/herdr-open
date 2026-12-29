@@ -60,6 +60,10 @@ func ping(socket string) (reply, error) {
 }
 
 func sendFile(socket, path, action, host string) (reply, error) {
+	return sendFileWithProgress(socket, path, action, host, nil)
+}
+
+func sendFileWithProgress(socket, path, action, host string, progressOut io.Writer) (reply, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return reply{}, err
@@ -80,11 +84,21 @@ func sendFile(socket, path, action, host string) (reply, error) {
 		return reply{}, err
 	}
 	defer conn.Close()
+	progress := newTransferProgress(progressOut, filepath.Base(path), info.Size())
+	defer progress.clear()
 	h := header{V: protocolVersion, Action: action, Name: filepath.Base(path), Size: info.Size(), Host: host}
 	if err := writeJSONLine(conn, h); err != nil {
 		return reply{}, err
 	}
-	if _, err := io.Copy(conn, f); err != nil {
+	var dst io.Writer = conn
+	if progress != nil {
+		dst = transferWriter{dst: conn, progress: progress}
+	}
+	written, err := io.CopyN(dst, f, info.Size())
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return reply{}, fmt.Errorf("%s changed while sending: sent %d of %d bytes", path, written, info.Size())
+		}
 		// The server may refuse (too large) and close before reading the body; its
 		// reply says why, so prefer it over the write error.
 		if rep, rerr := readReply(conn); rerr == nil && !rep.OK {
@@ -95,7 +109,22 @@ func sendFile(socket, path, action, host string) (reply, error) {
 		}
 		return reply{}, err
 	}
-	return readReply(conn)
+	// A fast reply needs no waiting line. If the reply takes longer than the
+	// display delay, show it then; a late timer is harmless because clear marks
+	// the progress done.
+	var waitTimer *time.Timer
+	if progress != nil {
+		if progress.isVisible() {
+			progress.sent()
+		} else {
+			waitTimer = time.AfterFunc(progress.waitDelay(), func() { progress.sent() })
+		}
+	}
+	rep, err := readReply(conn)
+	if waitTimer != nil {
+		waitTimer.Stop()
+	}
+	return rep, err
 }
 
 func runSend(args []string) error {
@@ -125,8 +154,9 @@ func runSend(args []string) error {
 		*host, _ = os.Hostname()
 	}
 	failed := 0
+	progressOut := terminalProgress(os.Stderr)
 	for _, path := range fs.Args() {
-		rep, err := sendFile(*socket, path, action, *host)
+		rep, err := sendFileWithProgress(*socket, path, action, *host, progressOut)
 		switch {
 		case err != nil:
 			failed++
